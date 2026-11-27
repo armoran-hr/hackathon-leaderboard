@@ -1,0 +1,43 @@
+@import "tailwindcss";
+
+/* HappyRobot brand guidelines v1.0 */
+@theme inline {
+  --color-signal: #f2f2f2;
+  --color-carbon: #2e2e2e;
+  --color-obsidian: #070707;
+  --color-concrete: #736f6a;
+  --color-rust: #d59566;
+  --color-tint: #e6e2dd;
+  --color-hairline: #dad5cf;
+  --color-down: #a63a2e;
+  --color-up: #3e6b5c;
+  --font-sans: var(--font-inter);
+  --font-mono: var(--font-plex-mono);
+}
+
+/* Everything is sized in rem, so the board scales with the screen (1080p or 4K). */
+html {
+  font-size: clamp(12px, 1.05vw, 40px);
+}
+
+body {
+  background: var(--color-signal);
+  color: var(--color-obsidian);
+}
+
+/* A row or bubble whose score just changed, a new sale in the feed. */
+@keyframes flash {
+  from { background-color: var(--color-tint); }
+  to { background-color: transparent; }
+}
+@keyframes ring {
+  from { transform: scale(1); opacity: 1; }
+  to { transform: scale(1.35); opacity: 0; }
+}
+@keyframes slide-in {
+  from { transform: translateY(-100%); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}
