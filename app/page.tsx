@@ -297,7 +297,11 @@ export default function Page() {
           <h1 className="mt-3 text-7xl tracking-[-0.045em]">Leaderboard</h1>
         </div>
         <div className="flex flex-col items-end gap-4">
-          <img src="/hr-lockup-obsidian.svg" alt="HappyRobot" className="h-7" />
+          <div className="flex items-center gap-4">
+            <img src="/claude-logo.svg" alt="Claude" className="h-8" />
+            <span className="text-xl text-concrete">×</span>
+            <img src="/hr-lockup-obsidian.svg" alt="HappyRobot" className="h-7" />
+          </div>
           <div className="flex gap-3">
             {board?.source === "mock" && <Chip>Sample data</Chip>}
             {failed ? (
