@@ -6,10 +6,11 @@ import type { Board, Standing } from "@/lib/leaderboard";
 const POLL_MS = 3_000;
 
 const eur = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: 0, useGrouping: "always" });
+const pct = new Intl.NumberFormat("es-ES", { style: "percent" });
 const hhmm = (iso: string) =>
   new Date(iso).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Madrid" });
 
-// team -> the last sale seen when its revenue changed. Used as a React key, so the highlight plays once per change.
+// team -> the last score seen when its revenue changed. Used as a React key, so the highlight plays once per change.
 type Bumps = Record<string, string>;
 
 // Counts from the number on screen to the new one.
@@ -75,8 +76,10 @@ function Row({ t, count, bump }: { t: Standing; count: number; bump?: string }) 
         <span className="text-right">
           <span className="block text-3xl tabular-nums">{eur.format(revenue)}</span>
           <span className="flex justify-end gap-3 text-xs text-concrete tabular-nums">
-            <span>{t.sales} {t.sales === 1 ? "sale" : "sales"}</span>
+            <span>{t.orders} {t.orders === 1 ? "order" : "orders"}</span>
+            <span>{pct.format(t.conversion)} conversion</span>
             {t.avg_ticket != null && <span>{eur.format(t.avg_ticket)} avg</span>}
+            {t.violations > 0 && <span className="text-down">{t.violations} {t.violations === 1 ? "violation" : "violations"}</span>}
           </span>
         </span>
       </div>
@@ -98,10 +101,10 @@ function Ranking({ teams, bumps }: { teams: Standing[]; bumps: Bumps }) {
 type Circle = { team: string; x: number; y: number; r: number };
 
 // Circles with area proportional to the revenue, packed around the centre of a w x h box.
-// Starts from where each bubble was, so new sales move them instead of reshuffling them.
+// Starts from where each bubble was, so new scores move them instead of reshuffling them.
 function pack(teams: Standing[], w: number, h: number, prev: Record<string, Circle>): Circle[] {
   const max = Math.max(1, ...teams.map((t) => t.revenue_eur));
-  const weight = (t: Standing) => Math.max(t.revenue_eur, max * 0.12); // a team with no sales still gets a readable bubble
+  const weight = (t: Standing) => Math.max(t.revenue_eur, max * 0.12); // a team at zero still gets a readable bubble
   const k = Math.sqrt((0.62 * w * h) / (Math.PI * teams.reduce((s, t) => s + weight(t), 0)));
   const circles = [...teams]
     .sort((a, b) => a.team.localeCompare(b.team))
@@ -190,24 +193,27 @@ function Bubbles({ teams, bumps }: { teams: Standing[]; bumps: Bumps }) {
   );
 }
 
-function Feed({ sales }: Pick<Board, "sales">) {
-  if (!sales.length) return <p className="m-auto font-mono text-sm uppercase text-concrete">No sales yet</p>;
+function Feed({ scores }: Pick<Board, "scores">) {
+  if (!scores.length) return <p className="m-auto font-mono text-sm uppercase text-concrete">No scores yet</p>;
   return (
     // Rows that don't fit wrap into a second column that stays hidden, so no row shows cut in half.
     <div className="min-h-0 flex-1 overflow-hidden px-6">
       <ul className="flex h-full flex-col flex-wrap overflow-hidden">
-        {sales.map((s) => (
+        {scores.map((s) => (
           <li
-            key={`${s.team}-${s.sold_at}-${s.value_eur}`}
+            key={`${s.team}-${s.scored_at}`}
             className="grid w-full grid-cols-[3.5rem_1fr_auto] items-baseline gap-x-3 border-b border-tint py-2"
             style={{ animation: "slide-in 0.6s ease-out" }}
           >
-            <span className="font-mono text-xs text-concrete">{hhmm(s.sold_at)}</span>
+            <span className="font-mono text-xs text-concrete">{hhmm(s.scored_at)}</span>
             <span className="min-w-0">
               <span className="block">{s.team}</span>
-              <span className="block truncate text-xs text-concrete">{s.plan_name}</span>
+              <span className="block truncate text-xs text-concrete">
+                {pct.format(s.conversion)} conversion
+                {s.violations > 0 && ` - ${s.violations} ${s.violations === 1 ? "violation" : "violations"}`}
+              </span>
             </span>
-            <span className="text-lg tabular-nums">{eur.format(s.value_eur)}</span>
+            <span className="text-lg tabular-nums">{eur.format(s.revenue_eur)}</span>
           </li>
         ))}
       </ul>
@@ -215,7 +221,7 @@ function Feed({ sales }: Pick<Board, "sales">) {
   );
 }
 
-// One lane per team, a square at every deployment to development today, and the count.
+// One lane per team, a square at every deployment scored today, and the count.
 function Deploys({ teams, now }: Pick<Board, "teams"> & { now: number }) {
   const times = teams.flatMap((t) => t.deployTimes.map((d) => Date.parse(d)));
   if (!times.length) return <p className="px-6 py-8 text-center font-mono text-sm uppercase text-concrete">No deploys yet</p>;
@@ -261,7 +267,7 @@ export default function Page() {
         const next: Board = await res.json();
         const changed: Bumps = {};
         for (const t of next.teams) {
-          if (t.team in scores.current && scores.current[t.team] !== t.revenue_eur) changed[t.team] = next.lastSale!;
+          if (t.team in scores.current && scores.current[t.team] !== t.revenue_eur) changed[t.team] = next.lastScore!;
           scores.current[t.team] = t.revenue_eur;
         }
         setBoard(next);
@@ -278,7 +284,7 @@ export default function Page() {
   }, []);
 
   const deployCount = board?.teams.reduce((n, t) => n + t.deployTimes.length, 0) ?? 0;
-  const waiting = <p className="m-auto font-mono text-sm uppercase text-concrete">Connecting</p>;
+  const waiting = <p className="m-auto font-mono text-sm uppercase text-concrete">{board ? "No scores yet" : "Connecting"}</p>;
 
   return (
     <main className="flex h-full flex-col gap-6 p-12">
@@ -288,8 +294,7 @@ export default function Page() {
             <span className="size-2.5 bg-rust" />
             Claude Community × HappyRobot - Agents coaching agents
           </p>
-          <h1 className="mt-3 text-7xl tracking-[-0.045em]">Leaderboard.</h1>
-          <p className="mt-2 text-xl text-concrete">Orders placed by each team&apos;s agent. The final score adds the hidden buyers and the judges.</p>
+          <h1 className="mt-3 text-7xl tracking-[-0.045em]">Leaderboard</h1>
         </div>
         <div className="flex flex-col items-end gap-4">
           <img src="/hr-lockup-obsidian.svg" alt="HappyRobot" className="h-7" />
@@ -302,7 +307,7 @@ export default function Page() {
             ) : (
               <Chip square="bg-rust">Live</Chip>
             )}
-            <Chip>Last sale {board?.lastSale ? hhmm(board.lastSale) : "—"}</Chip>
+            <Chip>Last score {board?.lastScore ? hhmm(board.lastScore) : "—"}</Chip>
           </div>
         </div>
       </header>
@@ -311,10 +316,10 @@ export default function Page() {
         <Card title="Ranking">{board?.teams.length ? <Ranking teams={board.teams} bumps={bumps} /> : waiting}</Card>
         <Card title="Revenue">{board?.teams.length ? <Bubbles teams={board.teams} bumps={bumps} /> : waiting}</Card>
         <div className="flex min-h-0 flex-col gap-6">
-          <Card title="Latest sales" className="flex-1">
-            <Feed sales={board?.sales ?? []} />
+          <Card title="Latest scores" className="flex-1">
+            <Feed scores={board?.scores ?? []} />
           </Card>
-          <Card title="Deploys today" aside={`${deployCount} total`}>
+          <Card title="Deploys scored today" aside={`${deployCount} total`}>
             {board && <Deploys teams={board.teams} now={now} />}
           </Card>
         </div>
