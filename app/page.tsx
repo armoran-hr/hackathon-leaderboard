@@ -115,6 +115,16 @@ function pack(teams: Standing[], w: number, h: number, prev: Record<string, Circ
       y: prev[t.team]?.y ?? h / 2 + Math.sin(i * 2.4) * (h / 4),
     }));
   const gap = Math.min(w, h) * 0.012;
+  // With few teams the circles can be too big to fit side by side in the box: shrink them until they do.
+  for (let attempt = 0; attempt < 12; attempt++) {
+    if (attempt) for (const c of circles) c.r *= 0.9;
+    relax(circles, w, h, gap);
+    if (!circles.some((a, i) => circles.some((b, j) => j > i && Math.hypot(b.x - a.x, b.y - a.y) < a.r + b.r + gap * 0.5))) break;
+  }
+  return circles;
+}
+
+function relax(circles: Circle[], w: number, h: number, gap: number) {
   for (let step = 0; step < 400; step++) {
     for (const c of circles) {
       c.x += (w / 2 - c.x) * 0.02;
@@ -141,7 +151,6 @@ function pack(teams: Standing[], w: number, h: number, prev: Record<string, Circ
       c.y = Math.min(h - c.r, Math.max(c.r, c.y));
     }
   }
-  return circles;
 }
 
 function Bubble({ c, t, bump }: { c: Circle; t: Standing; bump?: string }) {
