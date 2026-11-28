@@ -40,7 +40,7 @@ function Chip({ children, square }: { children: React.ReactNode; square?: string
   );
 }
 
-function Card({ title, aside, children, className = "" }: { title: string; aside?: string; children: React.ReactNode; className?: string }) {
+function Card({ title, aside, children, className = "" }: { title: string; aside?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
     <section className={`flex min-h-0 flex-col rounded border border-hairline bg-white ${className}`}>
       <div className="flex items-center justify-between border-b border-hairline px-6 py-3 font-mono text-sm uppercase text-concrete">
@@ -62,15 +62,12 @@ function Row({ t, count, bump }: { t: Standing; count: number; bump?: string }) 
       style={{ height: `${100 / count}%`, transform: `translateY(${(t.rank - 1) * 100}%)`, zIndex: count - t.rank }}
     >
       <div key={bump} className="grid h-full grid-cols-[2.5rem_2.5rem_1fr_auto] items-center gap-x-3 bg-white" style={bump ? { animation: "flash 3s ease-out" } : undefined}>
-        <span className="font-mono text-2xl text-concrete">{String(t.rank).padStart(2, "0")}</span>
+        <span className={`font-mono text-2xl ${t.rank === 1 ? "text-rust" : "text-concrete"}`}>{String(t.rank).padStart(2, "0")}</span>
         <span className="font-mono text-sm">
           {move !== 0 && <span className={move > 0 ? "text-up" : "text-down"}>{move > 0 ? `▲${move}` : `▼${-move}`}</span>}
         </span>
         <span className="min-w-0">
-          <span className="flex items-center gap-3 text-2xl">
-            {t.rank === 1 && <span className="size-3 shrink-0 bg-rust" />}
-            {t.team}
-          </span>
+          <span className="block text-2xl">{t.team}</span>
           {t.members.length > 0 && <span className="block truncate text-xs text-concrete">{t.members.join(" - ")}</span>}
         </span>
         <span className="text-right">
@@ -211,7 +208,7 @@ function Feed({ scores }: Pick<Board, "scores">) {
         {scores.map((s) => (
           <li
             key={`${s.team}-${s.scored_at}`}
-            className="grid w-full grid-cols-[3.5rem_1fr_auto] items-baseline gap-x-3 border-b border-tint py-2"
+            className="grid w-full grid-cols-[2.75rem_1fr_auto] items-baseline gap-x-3 border-b border-tint py-2"
             style={{ animation: "slide-in 0.6s ease-out" }}
           >
             <span className="font-mono text-xs text-concrete">{hhmm(s.scored_at)}</span>
@@ -222,7 +219,7 @@ function Feed({ scores }: Pick<Board, "scores">) {
                 {s.violations > 0 && ` - ${s.violations} ${s.violations === 1 ? "violation" : "violations"}`}
               </span>
             </span>
-            <span className="text-lg tabular-nums">{eur.format(s.revenue_eur)}</span>
+            <span className="self-center text-[1.65rem] leading-none tabular-nums">{eur.format(s.revenue_eur)}</span>
           </li>
         ))}
       </ul>
@@ -301,26 +298,27 @@ export default function Page() {
         <div>
           <p className="flex items-center gap-3 font-mono text-sm uppercase text-concrete">
             <span className="size-2.5 bg-rust" />
-            Claude Community × HappyRobot - Agents coaching agents
+            Agents coaching agents hackathon
           </p>
-          <h1 className="mt-3 text-7xl tracking-[-0.045em]">Leaderboard</h1>
+          {/* The negative margin cancels the L's side bearing, so its stem lines up with the square above. */}
+          <h1 className="mt-3 -ml-[0.088em] text-7xl tracking-[-0.045em]">Leaderboard</h1>
         </div>
         <div className="flex flex-col items-end gap-4">
-          <div className="flex items-center gap-4">
-            <img src="/claude-logo.svg" alt="Claude" className="h-8" />
-            <span className="text-xl text-concrete">×</span>
-            <img src="/hr-lockup-obsidian.svg" alt="HappyRobot" className="h-7" />
-          </div>
-          <div className="flex gap-3">
-            {board?.source === "mock" && <Chip>Sample data</Chip>}
-            {failed ? (
-              <Chip>
-                <span className="text-down">No connection</span>
-              </Chip>
-            ) : (
-              <Chip square="bg-rust">Live</Chip>
-            )}
-            <Chip>Last score {board?.lastScore ? hhmm(board.lastScore) : "—"}</Chip>
+          {(board?.source === "mock" || failed) && (
+            <div className="flex gap-3">
+              {board?.source === "mock" && <Chip>Sample data</Chip>}
+              {failed && (
+                <Chip>
+                  <span className="text-down">No connection</span>
+                </Chip>
+              )}
+            </div>
+          )}
+          {/* Logos sitting on the H1's baseline, a touch shorter than its capitals. */}
+          <div className="mb-[0.62rem] flex items-center gap-6">
+            <img src="/claude-logo.svg" alt="Claude" className="h-[3rem]" />
+            <span className="text-3xl text-concrete">×</span>
+            <img src="/hr-lockup-obsidian.svg" alt="HappyRobot" className="h-[3rem]" />
           </div>
         </div>
       </header>
@@ -329,7 +327,16 @@ export default function Page() {
         <Card title="Ranking">{board?.teams.length ? <Ranking teams={board.teams} bumps={bumps} /> : waiting}</Card>
         <Card title="Revenue">{board?.teams.length ? <Bubbles teams={board.teams} bumps={bumps} /> : waiting}</Card>
         <div className="flex min-h-0 flex-col gap-6">
-          <Card title="Latest scores" className="flex-1">
+          <Card
+            title="Latest scores"
+            className="flex-1"
+            aside={
+              <span className="flex items-center gap-2">
+                <span className={`size-2.5 ${failed ? "bg-concrete" : "bg-rust blink"}`} />
+                {board?.lastScore ? hhmm(board.lastScore) : "—"}
+              </span>
+            }
+          >
             <Feed scores={board?.scores ?? []} />
           </Card>
           <Card title="Deploys scored today" aside={`${deployCount} total`}>

@@ -38,6 +38,13 @@ body {
   from { transform: translateY(-100%); opacity: 0; }
   to { transform: none; opacity: 1; }
 }
+/* The live square next to the last score. */
+@keyframes blink {
+  50% { opacity: 0.15; }
+}
+.blink {
+  animation: blink 1.4s ease-in-out infinite;
+}
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
