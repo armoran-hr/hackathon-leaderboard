@@ -112,14 +112,41 @@ function ranking(rows: Row[]): string[] {
   return [...last.keys()].sort((a, b) => Number(last.get(b)!.revenue_eur) - Number(last.get(a)!.revenue_eur) || a.localeCompare(b));
 }
 
-export async function getBoard(): Promise<Board> {
+// Today's rows, oldest first, with display team names. The table also keeps the dry run's.
+async function todayRows(): Promise<{ source: Board["source"]; rows: Row[] }> {
   const key = process.env.ORGANIZER_KEY;
   const today = madridDay(Date.now());
-  // Only today's rows: the table also keeps the dry run's.
   const rows = (key ? await tableRows(key) : mockRows())
     .map((r) => ({ ...r, team: teamName(r.team), scored_at: new Date(r.scored_at).toISOString() }))
     .filter((r) => madridDay(Date.parse(r.scored_at)) === today)
     .sort((a, b) => Date.parse(a.scored_at) - Date.parse(b.scored_at));
+  return { source: key ? "twin" : "mock", rows };
+}
+
+// The ranking after every minute in which something was scored, for the timeline screen.
+export type Snapshot = { at: string; standings: { team: string; rank: number; revenue_eur: number }[] };
+export type Timeline = { source: Board["source"]; teams: string[]; snapshots: Snapshot[] };
+
+export async function getTimeline(): Promise<Timeline> {
+  const { source, rows } = await todayRows();
+  const snapshots: Snapshot[] = [];
+  const last = new Map<string, number>();
+  rows.forEach((r, i) => {
+    last.set(r.team, Number(r.revenue_eur));
+    const minute = Math.floor(Date.parse(r.scored_at) / 60_000);
+    const next = rows[i + 1];
+    if (next && Math.floor(Date.parse(next.scored_at) / 60_000) === minute) return; // the minute isn't over yet
+    const order = [...last.keys()].sort((a, b) => last.get(b)! - last.get(a)! || a.localeCompare(b));
+    snapshots.push({
+      at: new Date(minute * 60_000).toISOString(),
+      standings: order.map((team, k) => ({ team, rank: k + 1, revenue_eur: last.get(team)! })),
+    });
+  });
+  return { source, teams: [...last.keys()].sort((a, b) => a.localeCompare(b, "en", { numeric: true })), snapshots };
+}
+
+export async function getBoard(): Promise<Board> {
+  const { source, rows } = await todayRows();
 
   const cutoff = Date.now() - RANK_WINDOW_MIN * 60_000;
   const before = ranking(rows.filter((r) => Date.parse(r.scored_at) < cutoff));
@@ -134,7 +161,7 @@ export async function getBoard(): Promise<Board> {
   });
 
   return {
-    source: key ? "twin" : "mock",
+    source,
     lastScore: rows[rows.length - 1]?.scored_at ?? null,
     scores: rows.slice(-FEED_SIZE).reverse().map(toScore),
     teams: ranking(rows).map((team, i) => {

@@ -2,13 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Board, Standing } from "@/lib/leaderboard";
+import { Card, Header, eur, hhmm, pct } from "@/components/chrome";
 
 const POLL_MS = 3_000;
-
-const eur = new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: 0, useGrouping: "always" });
-const pct = new Intl.NumberFormat("es-ES", { style: "percent" });
-const hhmm = (iso: string) =>
-  new Date(iso).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Madrid" });
 
 // team -> the last score seen when its revenue changed. Used as a React key, so the highlight plays once per change.
 type Bumps = Record<string, string>;
@@ -29,27 +25,6 @@ function useCountUp(target: number, ms = 1200) {
     return () => cancelAnimationFrame(raf);
   }, [target, ms]);
   return value;
-}
-
-function Chip({ children, square }: { children: React.ReactNode; square?: string }) {
-  return (
-    <span className="flex items-center gap-2 rounded border border-hairline bg-white px-4 py-2 font-mono text-sm uppercase">
-      {square && <span className={`size-2.5 ${square}`} />}
-      {children}
-    </span>
-  );
-}
-
-function Card({ title, aside, children, className = "" }: { title: string; aside?: React.ReactNode; children: React.ReactNode; className?: string }) {
-  return (
-    <section className={`flex min-h-0 flex-col rounded border border-hairline bg-white ${className}`}>
-      <div className="flex items-center justify-between border-b border-hairline px-6 py-3 font-mono text-sm uppercase text-concrete">
-        <span>{title}</span>
-        {aside && <span>{aside}</span>}
-      </div>
-      {children}
-    </section>
-  );
 }
 
 function Row({ t, count, bump }: { t: Standing; count: number; bump?: string }) {
@@ -315,36 +290,6 @@ function Deploys({ teams, now }: Pick<Board, "teams"> & { now: number }) {
   );
 }
 
-// Scoring rounds: one every 15 minutes, the first at 10:15 Madrid time.
-const ROUND_START_S = 10 * 3600 + 15 * 60;
-const ROUND_S = 15 * 60;
-
-function madridSeconds(ms: number) {
-  const [h, m, s] = new Date(ms).toLocaleTimeString("en-GB", { timeZone: "Europe/Madrid", hour12: false }).split(":").map(Number);
-  return (h % 24) * 3600 + m * 60 + s;
-}
-
-// Counts down to the next round. Before 10:15 it counts down to the first one.
-function Timer() {
-  const [t, setT] = useState<number | null>(null);
-  useEffect(() => {
-    const tick = () => setT(madridSeconds(Date.now()));
-    tick();
-    const id = setInterval(tick, 250);
-    return () => clearInterval(id);
-  }, []);
-  const started = t != null && t >= ROUND_START_S;
-  const left = t == null ? null : started ? ROUND_S - ((t - ROUND_START_S) % ROUND_S) : ROUND_START_S - t;
-  const two = (n: number) => String(n).padStart(2, "0");
-  const text = left == null ? "--:--" : left >= 3600 ? `${Math.floor(left / 3600)}:${two(Math.floor(left / 60) % 60)}:${two(left % 60)}` : `${two(Math.floor(left / 60))}:${two(left % 60)}`;
-  return (
-    <div className="mb-[0.35rem] text-center">
-      <p className="font-mono text-sm uppercase text-concrete">{started || t == null ? "Next round in" : "First round in"}</p>
-      <p className="mt-1 font-mono text-5xl tabular-nums leading-none">{text}</p>
-    </div>
-  );
-}
-
 export default function Page() {
   const [board, setBoard] = useState<Board | null>(null);
   const [bumps, setBumps] = useState<Bumps>({});
@@ -381,35 +326,7 @@ export default function Page() {
 
   return (
     <main className="flex h-full flex-col gap-6 p-12">
-      <header className="flex items-end justify-between">
-        <div>
-          <p className="flex items-center gap-3 font-mono text-sm uppercase text-concrete">
-            <span className="size-2.5 bg-rust" />
-            Agents coaching agents hackathon
-          </p>
-          {/* The negative margin cancels the L's side bearing, so its stem lines up with the square above. */}
-          <h1 className="mt-3 -ml-[0.088em] text-7xl tracking-[-0.045em]">Leaderboard</h1>
-        </div>
-        <Timer />
-        <div className="flex flex-col items-end gap-4">
-          {(board?.source === "mock" || failed) && (
-            <div className="flex gap-3">
-              {board?.source === "mock" && <Chip>Sample data</Chip>}
-              {failed && (
-                <Chip>
-                  <span className="text-down">No connection</span>
-                </Chip>
-              )}
-            </div>
-          )}
-          {/* Logos sitting on the H1's baseline, a touch shorter than its capitals. */}
-          <div className="mb-[0.62rem] flex items-center gap-6">
-            <img src="/claude-logo.svg" alt="Claude" className="h-[3rem]" />
-            <span className="text-3xl text-concrete">×</span>
-            <img src="/hr-lockup-obsidian.svg" alt="HappyRobot" className="h-[3rem]" />
-          </div>
-        </div>
-      </header>
+      <Header title="Leaderboard" mock={board?.source === "mock"} failed={failed} />
 
       <div className="grid min-h-0 flex-1 grid-cols-[1.2fr_1fr_0.7fr] gap-6">
         <Card title="Ranking">{board?.teams.length ? <Ranking teams={board.teams} bumps={bumps} /> : waiting}</Card>
