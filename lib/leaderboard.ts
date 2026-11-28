@@ -37,13 +37,13 @@ type Row = {
   orders: number | string;
 };
 
-async function tableRows(key: string): Promise<Row[]> {
-  const rows: Row[] = [];
+async function tableRows<T = Row>(key: string, table = "leaderboard"): Promise<T[]> {
+  const rows: T[] = [];
   for (;;) {
-    const path = `/twin/tables/leaderboard?limit=${PAGE}&offset=${rows.length}`;
+    const path = `/twin/tables/${table}?limit=${PAGE}&offset=${rows.length}`;
     const res = await fetch(`${API}${path}`, { headers: { Authorization: `Bearer ${key}` }, cache: "no-store" });
     if (!res.ok) throw new Error(`${path} ${res.status} ${(await res.text()).slice(0, 200)}`);
-    const page: { rows: Row[]; total: number } = await res.json();
+    const page: { rows: T[]; total: number } = await res.json();
     rows.push(...page.rows);
     if (!page.rows.length || rows.length >= page.total) break;
   }
@@ -183,4 +183,70 @@ export async function getBoard(): Promise<Board> {
       };
     }),
   };
+}
+
+// The hidden test: each team's frozen deployment run on buyers nobody has seen, written by the scorer to
+// `leaderboard_hidden`. The finalists are the teams with the biggest gain over the baseline (gain_eur).
+export type HiddenResult = {
+  team: string;
+  rank: number;
+  gain_eur: number; // hidden revenue minus the baseline's
+  revenue_eur: number;
+  public_eur: number;
+  conversion: number;
+  orders: number;
+  violations: number;
+};
+export type Hidden = { source: "twin" | "mock"; scoredAt: string | null; results: HiddenResult[] }; // scoredAt: no time zone
+
+type HiddenRow = Record<keyof Omit<HiddenResult, "rank" | "team">, number | string> & { team: string; scored_at: string };
+
+// Sample results, used until the table has rows (or when it can't be read).
+function mockHidden(): HiddenRow[] {
+  const gains = [4210, 3685.5, 3120, 2740, 2510, 1980, 1240.4, 860, 310, -150, -620];
+  return gains.map((gain, i) => {
+    const revenue = 3750.88 + gain;
+    return {
+      team: `team${String(((i * 7) % 11) + 1).padStart(2, "0")}`,
+      scored_at: new Date().toISOString(),
+      gain_eur: gain,
+      revenue_eur: revenue,
+      public_eur: 4000 + i * 300,
+      conversion: Math.min(0.9, revenue / 13000),
+      orders: Math.round(revenue / 600),
+      violations: i % 4 === 3 ? 1 : 0,
+    };
+  });
+}
+
+export async function getHidden(): Promise<Hidden> {
+  const key = process.env.ORGANIZER_KEY;
+  let rows: HiddenRow[] = [];
+  if (key) {
+    try {
+      rows = await tableRows<HiddenRow>(key, "leaderboard_hidden");
+    } catch (e) {
+      console.error(e); // no table yet: show the sample
+    }
+  }
+  const source = rows.length ? "twin" : "mock";
+  if (!rows.length) rows = mockHidden();
+  // A team can be scored again (after a freeze error): its latest row counts.
+  const last = new Map<string, HiddenRow>();
+  for (const r of [...rows].sort((a, b) => Date.parse(a.scored_at) - Date.parse(b.scored_at))) last.set(r.team, r);
+  const results = [...last.values()]
+    .map((r) => ({
+      team: teamName(r.team),
+      gain_eur: Number(r.gain_eur),
+      revenue_eur: Number(r.revenue_eur),
+      public_eur: Number(r.public_eur),
+      conversion: Number(r.conversion),
+      orders: Number(r.orders),
+      violations: Number(r.violations),
+    }))
+    .sort((a, b) => b.gain_eur - a.gain_eur || a.team.localeCompare(b.team))
+    .map((r, i) => ({ ...r, rank: i + 1 }));
+  // scored_at has no time zone in this table: the latest one goes out as written, for the page to show as is.
+  const scoredAt = source === "twin" ? [...last.values()].map((r) => String(r.scored_at)).sort().at(-1) ?? null : null;
+  return { source, scoredAt, results };
 }

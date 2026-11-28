@@ -38,6 +38,15 @@ body {
   from { transform: translateY(-100%); opacity: 0; }
   to { transform: none; opacity: 1; }
 }
+/* The hidden-test podium: the steps rise, then the names appear. */
+@keyframes rise {
+  from { transform: scaleY(0); }
+  to { transform: none; }
+}
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(1rem); }
+  to { opacity: 1; transform: none; }
+}
 /* The live square next to the last score. */
 @keyframes blink {
   50% { opacity: 0.15; }
