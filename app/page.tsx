@@ -112,21 +112,34 @@ function pack(teams: Standing[], w: number, h: number, prev: Record<string, Circ
       y: prev[t.team]?.y ?? h / 2 + Math.sin(i * 2.4) * (h / 4),
     }));
   const gap = Math.min(w, h) * 0.012;
-  // With few teams the circles can be too big to fit side by side in the box: shrink them until they do.
-  for (let attempt = 0; attempt < 12; attempt++) {
-    if (attempt) for (const c of circles) c.r *= 0.9;
-    relax(circles, w, h, gap);
-    if (!circles.some((a, i) => circles.some((b, j) => j > i && Math.hypot(b.x - a.x, b.y - a.y) < a.r + b.r + gap * 0.5))) break;
+  // Try clusters from round to as elongated as the box, and keep the one that can be blown up the most.
+  let best: Circle[] = circles;
+  let bestScale = 0;
+  for (const stretch of [0, 0.25, 0.5, 0.75, 1]) {
+    const trial = circles.map((c) => ({ ...c }));
+    relax(trial, w, h, gap, stretch);
+    const scale = fit(trial, w, h);
+    if (scale > bestScale) {
+      best = trial;
+      bestScale = scale;
+    }
   }
-  return circles;
+  // Then keep inflating all of them together, letting them slide into the corners, for as long as they still fit.
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const trial = best.map((c) => ({ ...c, r: c.r * 1.02 }));
+    spread(trial, w, h, gap);
+    const fits = trial.every(
+      (a, i) => a.r * 2 <= Math.min(w, h) && trial.every((b, j) => j <= i || Math.hypot(b.x - a.x, b.y - a.y) >= a.r + b.r + gap * 0.5),
+    );
+    if (!fits) break;
+    best = trial;
+  }
+  return best;
 }
 
-function relax(circles: Circle[], w: number, h: number, gap: number) {
-  for (let step = 0; step < 400; step++) {
-    for (const c of circles) {
-      c.x += (w / 2 - c.x) * 0.02;
-      c.y += (h / 2 - c.y) * 0.02;
-    }
+// Pushes overlapping circles apart while keeping them inside the box.
+function spread(circles: Circle[], w: number, h: number, gap: number) {
+  for (let step = 0; step < 300; step++) {
     for (let i = 0; i < circles.length; i++) {
       for (let j = i + 1; j < circles.length; j++) {
         const a = circles[i];
@@ -146,6 +159,50 @@ function relax(circles: Circle[], w: number, h: number, gap: number) {
     for (const c of circles) {
       c.x = Math.min(w - c.r, Math.max(c.r, c.x));
       c.y = Math.min(h - c.r, Math.max(c.r, c.y));
+    }
+  }
+}
+
+// Scales the cluster about its own centre until it touches the box edges, and centres it. Returns the scale used.
+function fit(circles: Circle[], w: number, h: number) {
+  const x0 = Math.min(...circles.map((c) => c.x - c.r));
+  const x1 = Math.max(...circles.map((c) => c.x + c.r));
+  const y0 = Math.min(...circles.map((c) => c.y - c.r));
+  const y1 = Math.max(...circles.map((c) => c.y + c.r));
+  const scale = Math.min(w / (x1 - x0), h / (y1 - y0));
+  for (const c of circles) {
+    c.x = w / 2 + (c.x - (x0 + x1) / 2) * scale;
+    c.y = h / 2 + (c.y - (y0 + y1) / 2) * scale;
+    c.r *= scale;
+  }
+  return scale;
+}
+
+// Pulls the circles towards the middle line of the box (a point when stretch is 0) and pushes overlapping ones apart.
+function relax(circles: Circle[], w: number, h: number, gap: number, stretch: number) {
+  const lx = (stretch * Math.max(0, w - h)) / 2;
+  const ly = (stretch * Math.max(0, h - w)) / 2;
+  const clamp = (v: number, mid: number, half: number) => Math.min(mid + half, Math.max(mid - half, v));
+  for (let step = 0; step < 400; step++) {
+    for (const c of circles) {
+      c.x += (clamp(c.x, w / 2, lx) - c.x) * 0.02 + (w / 2 - c.x) * 0.003;
+      c.y += (clamp(c.y, h / 2, ly) - c.y) * 0.02 + (h / 2 - c.y) * 0.003;
+    }
+    for (let i = 0; i < circles.length; i++) {
+      for (let j = i + 1; j < circles.length; j++) {
+        const a = circles[i];
+        const b = circles[j];
+        const dx = b.x - a.x || 0.01;
+        const dy = b.y - a.y;
+        const d = Math.hypot(dx, dy);
+        const push = (a.r + b.r + gap - d) / 2;
+        if (push > 0) {
+          a.x -= (dx / d) * push;
+          a.y -= (dy / d) * push;
+          b.x += (dx / d) * push;
+          b.y += (dy / d) * push;
+        }
+      }
     }
   }
 }
