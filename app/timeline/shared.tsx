@@ -7,7 +7,6 @@ import { Chip, hhmm } from "@/components/chrome";
 // What the timeline screens share: the data, the full-screen frame, measuring a box, and axis helpers.
 
 const POLL_MS = 10_000;
-export const MINUTE = 60_000;
 
 // Team colours: "Team 01" to "Team 11" take the first eleven, "Spare A" and "Spare B" the next ones,
 // so a team keeps its colour when another one starts scoring.
@@ -86,42 +85,4 @@ export function Frame({ title, children }: { title: string; children: (timeline:
       )}
     </main>
   );
-}
-
-// Round euro bounds around [min, max] and the step between grid lines, at most `lines` steps.
-export function euroScale(min: number, max: number, lines = 8) {
-  const range = Math.max(max - min, max * 0.2, 1);
-  const step = [250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000].find((s) => range / s <= lines) ?? 100000;
-  const lo = Math.max(0, Math.floor(min / step) * step);
-  const hi = Math.max(lo + step, Math.ceil(max / step) * step);
-  return { lo, hi, step };
-}
-
-// Time ticks between t0 and t1: the smallest round step that leaves at most `max` of them.
-export function timeTicks(t0: number, t1: number, max = 7) {
-  const step = ([5, 10, 15, 30, 60, 120].find((m) => (t1 - t0) / (m * MINUTE) <= max) ?? 240) * MINUTE;
-  const ticks: number[] = [];
-  for (let t = Math.ceil(t0 / step) * step; t <= t1; t += step) ticks.push(t);
-  return ticks;
-}
-
-// Labels next to points, pushed apart so they don't overlap, and kept inside [lo, hi].
-export function spread(ys: number[], gap: number, lo: number, hi: number) {
-  const order = ys.map((y, i) => ({ y, i })).sort((a, b) => a.y - b.y);
-  for (let k = 0; k < order.length; k++) order[k].y = Math.max(order[k].y, k ? order[k - 1].y + gap : lo);
-  for (let k = order.length - 1; k >= 0; k--) order[k].y = Math.min(order[k].y, k < order.length - 1 ? order[k + 1].y - gap : hi);
-  const out = [...ys];
-  for (const o of order) out[o.i] = o.y;
-  return out;
-}
-
-// Each team's revenue over time: one point per snapshot it appears in.
-export function series(timeline: Timeline) {
-  return timeline.teams.map((team) => ({
-    team,
-    points: timeline.snapshots.flatMap((s) => {
-      const v = s.standings.find((x) => x.team === team);
-      return v ? [{ t: Date.parse(s.at), revenue: v.revenue_eur, rank: v.rank }] : [];
-    }),
-  }));
 }

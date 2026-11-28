@@ -1,90 +1,82 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import type { Timeline } from "@/lib/leaderboard";
 import { eur, hhmm } from "@/components/chrome";
-import { Frame, MINUTE, euroScale, series, spread, teamColor, timeTicks, useSize } from "./shared";
+import { Frame, teamColor, useSize } from "./shared";
 
-// Each team's revenue through the day: a line per team, flat between scores, its name and revenue where it ends.
-// The vertical axis covers only the range the revenues are in, so the lines use the whole height.
+// The day replayed as a bar race: a bar per team, sorted by revenue, going through the day's scores
+// in about 45 seconds, then holding on the latest standings for 20 seconds before playing again.
 
-function Chart({ timeline }: { timeline: Timeline }) {
+const FRAMES = 30; // at most, sampled evenly from the day's snapshots
+const FRAME_MS = 1_500; // each step of the replay
+const MOVE_MS = 1_300; // how long a bar takes to grow or change place, a little less than a step
+const HOLD_MS = 20_000;
+
+function Race({ timeline }: { timeline: Timeline }) {
   const { ref, w, h, rem } = useSize();
-  const lines = series(timeline);
-  const snaps = timeline.snapshots;
-  const latest = snaps[snaps.length - 1].standings;
-  const all = lines.flatMap((l) => l.points.map((p) => p.revenue));
-  const { lo, hi, step } = euroScale(Math.min(...all), Math.max(...all));
+  const all = timeline.snapshots;
+  const frames = all.length <= FRAMES ? all : Array.from({ length: FRAMES }, (_, i) => all[Math.round((i * (all.length - 1)) / (FRAMES - 1))]);
 
-  const t0 = Date.parse(snaps[0].at);
-  const tLast = Date.parse(snaps[snaps.length - 1].at);
-  const t1 = Math.max(tLast, t0 + 15 * MINUTE);
-  const label = 1.3 * rem;
-  const left = 5.5 * rem;
-  const right = 2 * rem + label * (4.6 + 1 + 4.1); // name (~4.6 em), gap, revenue (~4.8 em at 0.85)
-  const top = label;
-  const bottom = 2.5 * rem;
-  const x = (t: number) => left + ((t - t0) / (t1 - t0)) * (w - left - right);
-  const y = (v: number) => h - bottom - ((v - lo) / (hi - lo)) * (h - top - bottom);
-  const xEnd = x(tLast);
-  const grid: number[] = [];
-  for (let v = lo; v <= hi; v += step) grid.push(v);
+  const [i, setI] = useState(0);
+  const last = frames.length - 1;
+  useEffect(() => {
+    const id = setTimeout(() => setI((k) => (k >= last ? 0 : k + 1)), i >= last ? HOLD_MS : FRAME_MS);
+    return () => clearTimeout(id);
+  }, [i, last]);
 
-  const leader = latest[0]?.team;
-  const ends = latest.map((s) => y(s.revenue_eur));
-  const labelY = spread(ends, label * 1.3, top / 2, h - bottom);
+  const frame = frames[Math.min(i, last)];
+  const n = Math.max(1, timeline.teams.length);
+  const max = Math.max(...all.flatMap((s) => s.standings.map((v) => v.revenue_eur)), 1);
+  const rowH = (h - 6 * rem) / n;
+  const nameW = 8 * rem;
+  const valueW = 7 * rem;
+  const barMax = w - nameW - valueW;
+  const at = (team: string) => frame.standings.find((s) => s.team === team);
 
   return (
     <div ref={ref} className="relative mt-8 min-h-0 flex-1">
-      {w > 0 && (
-        <svg width={w} height={h} className="absolute inset-0 overflow-visible">
-          {grid.map((v) => (
-            <g key={v}>
-              <line x1={left} x2={xEnd} y1={y(v)} y2={y(v)} stroke="var(--color-tint)" />
-              <text x={left - rem} y={y(v)} textAnchor="end" dominantBaseline="central" className="fill-concrete font-mono" style={{ fontSize: 0.9 * rem }}>
-                {eur.format(v)}
-              </text>
-            </g>
-          ))}
-          {timeTicks(t0, t1).map((t) => (
-            <text key={t} x={x(t)} y={h - bottom + 1.7 * rem} textAnchor="middle" className="fill-concrete font-mono" style={{ fontSize: 0.9 * rem }}>
-              {hhmm(new Date(t).toISOString())}
-            </text>
-          ))}
-
-          {/* lines, the leader's on top */}
-          {[...lines]
-            .sort((a, b) => Number(a.team === leader) - Number(b.team === leader))
-            .map(({ team, points }) => (
-              <path
-                key={team}
-                d={points.map((p, i) => (i ? `H${x(p.t)}V${y(p.revenue)}` : `M${x(p.t)},${y(p.revenue)}`)).join("") + `H${xEnd}`}
-                fill="none"
-                stroke={teamColor(team)}
-                strokeWidth={team === leader ? 0.24 * rem : 0.13 * rem}
-                strokeLinejoin="round"
-                strokeLinecap="round"
-                style={{ transition: "d 1s ease-in-out" }}
+      {w > 0 &&
+        // Keyed by team, so each bar keeps its node and slides to its new place.
+        timeline.teams.map((team) => {
+          const s = at(team);
+          return (
+            <div
+              key={team}
+              className="absolute left-0 flex w-full items-center"
+              style={{
+                height: rowH,
+                transform: `translateY(${((s?.rank ?? n) - 1) * rowH}px)`,
+                opacity: s ? 1 : 0,
+                transition: `transform ${MOVE_MS}ms ease-in-out, opacity 0.8s`,
+              }}
+            >
+              <span className="shrink-0 pr-4 text-right" style={{ width: nameW, fontSize: Math.min(rowH * 0.42, 1.5 * rem), color: teamColor(team) }}>
+                {team}
+              </span>
+              <span
+                className="h-[62%]"
+                style={{
+                  width: s ? Math.max(2, (s.revenue_eur / max) * barMax) : 0,
+                  background: teamColor(team),
+                  transition: `width ${MOVE_MS}ms ease-in-out`,
+                }}
               />
-            ))}
-
-          {latest.map((s, i) => (
-            <g key={s.team}>
-              <circle cx={xEnd} cy={ends[i]} r={0.3 * rem} fill={teamColor(s.team)} />
-              <path d={`M${xEnd + 0.45 * rem},${ends[i]} L${xEnd + 1.6 * rem},${labelY[i]}`} stroke={teamColor(s.team)} strokeOpacity={0.5} fill="none" />
-              <text x={xEnd + 2 * rem} y={labelY[i]} dominantBaseline="central" style={{ fontSize: label, fill: teamColor(s.team) }}>
-                {s.team}
-              </text>
-              <text x={w} y={labelY[i]} dominantBaseline="central" textAnchor="end" className="fill-carbon tabular-nums" style={{ fontSize: label * 0.85 }}>
-                {eur.format(s.revenue_eur)}
-              </text>
-            </g>
-          ))}
-        </svg>
-      )}
+              <span className="pl-3 tabular-nums text-carbon" style={{ fontSize: Math.min(rowH * 0.36, 1.3 * rem) }}>
+                {s ? eur.format(s.revenue_eur) : ""}
+              </span>
+            </div>
+          );
+        })}
+      {/* the time being replayed */}
+      <div className="absolute bottom-0 right-0 text-right">
+        <p className="font-mono text-sm uppercase text-concrete">{i >= last ? "Now" : "Replaying the day"}</p>
+        <p className="font-mono text-6xl tabular-nums leading-none">{hhmm(frame.at)}</p>
+      </div>
     </div>
   );
 }
 
-export default function RevenuePage() {
-  return <Frame title="Revenue through the day">{(timeline) => <Chart timeline={timeline} />}</Frame>;
+export default function TimelinePage() {
+  return <Frame title="The day, replayed">{(timeline) => <Race timeline={timeline} />}</Frame>;
 }
