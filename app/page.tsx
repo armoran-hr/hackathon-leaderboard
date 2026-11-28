@@ -258,6 +258,36 @@ function Deploys({ teams, now }: Pick<Board, "teams"> & { now: number }) {
   );
 }
 
+// Scoring rounds: one every 15 minutes, the first at 10:15 Madrid time.
+const ROUND_START_S = 10 * 3600 + 15 * 60;
+const ROUND_S = 15 * 60;
+
+function madridSeconds(ms: number) {
+  const [h, m, s] = new Date(ms).toLocaleTimeString("en-GB", { timeZone: "Europe/Madrid", hour12: false }).split(":").map(Number);
+  return (h % 24) * 3600 + m * 60 + s;
+}
+
+// Counts down to the next round. Before 10:15 it counts down to the first one.
+function Timer() {
+  const [t, setT] = useState<number | null>(null);
+  useEffect(() => {
+    const tick = () => setT(madridSeconds(Date.now()));
+    tick();
+    const id = setInterval(tick, 250);
+    return () => clearInterval(id);
+  }, []);
+  const started = t != null && t >= ROUND_START_S;
+  const left = t == null ? null : started ? ROUND_S - ((t - ROUND_START_S) % ROUND_S) : ROUND_START_S - t;
+  const two = (n: number) => String(n).padStart(2, "0");
+  const text = left == null ? "--:--" : left >= 3600 ? `${Math.floor(left / 3600)}:${two(Math.floor(left / 60) % 60)}:${two(left % 60)}` : `${two(Math.floor(left / 60))}:${two(left % 60)}`;
+  return (
+    <div className="mb-[0.35rem] text-center">
+      <p className="font-mono text-sm uppercase text-concrete">{started || t == null ? "Next round in" : "First round in"}</p>
+      <p className="mt-1 font-mono text-5xl tabular-nums leading-none">{text}</p>
+    </div>
+  );
+}
+
 export default function Page() {
   const [board, setBoard] = useState<Board | null>(null);
   const [bumps, setBumps] = useState<Bumps>({});
@@ -303,6 +333,7 @@ export default function Page() {
           {/* The negative margin cancels the L's side bearing, so its stem lines up with the square above. */}
           <h1 className="mt-3 -ml-[0.088em] text-7xl tracking-[-0.045em]">Leaderboard</h1>
         </div>
+        <Timer />
         <div className="flex flex-col items-end gap-4">
           {(board?.source === "mock" || failed) && (
             <div className="flex gap-3">
